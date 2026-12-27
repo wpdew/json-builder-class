@@ -384,8 +384,8 @@
       }
 
       async function saveToLandingDir() {
-        setStatus('Збереження data.json у всі шаблони landing/...');
-        const toSave = { blocks, priceData, reviews };
+        setStatus(`Збереження ${selectedTemplate} у landing/...`);
+        const toSave = { blocks, priceData, reviews, template: selectedTemplate };
         try {
           const res = await fetch('api.php?action=save_json', {
             method: 'POST',

@@ -17,13 +17,15 @@ class JsonBuilder
     private string $adminLogin;
     private string $adminPassword;
     private string $packageRoot;
+    private string $previewLandingDir;
 
     public function __construct(
         string $baseDir,
         string $adminLogin = 'admin',
         string $adminPassword = 'admin12345',
         ?string $adminTemplatePath = null,
-        ?string $landingDir = null
+        ?string $landingDir = null,
+        ?string $previewLandingDir = null
     ) {
         $this->baseDir = rtrim($baseDir, '/');
         $this->packageRoot = dirname(__DIR__);
@@ -31,6 +33,7 @@ class JsonBuilder
         $this->adminPassword = $adminPassword;
         $this->adminTemplatePath = $adminTemplatePath ?? $this->resolveAdminTemplatePath();
         $this->landingDir = $landingDir ?? $this->baseDir . '/public/landing';
+        $this->previewLandingDir = $previewLandingDir ?? $this->landingDir;
     }
 
     public function renderAdmin(): string
@@ -113,6 +116,25 @@ class JsonBuilder
             return ['success' => false, 'message' => 'Порожні дані'];
         }
 
+        $decoded = json_decode($rawInput, true);
+        if (!is_array($decoded)) {
+            return ['success' => false, 'message' => 'Некоректний JSON'];
+        }
+
+        $selectedTemplate = trim((string) ($decoded['template'] ?? ''));
+        if ($selectedTemplate !== '') {
+            try {
+                return $this->saveSelectedTemplate($decoded, $selectedTemplate);
+            } catch (Throwable $e) {
+                return ['success' => false, 'message' => $e->getMessage()];
+            }
+        }
+
+        $encoded = json_encode($decoded, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+        if ($encoded === false) {
+            return ['success' => false, 'message' => 'Не вдалося серіалізувати JSON'];
+        }
+
         if (!is_dir($this->landingDir) && !mkdir($this->landingDir, 0755, true) && !is_dir($this->landingDir)) {
             return ['success' => false, 'message' => 'Не вдалося створити директорію landing'];
         }
@@ -126,7 +148,7 @@ class JsonBuilder
         if ($dirs !== []) {
             foreach ($dirs as $dir) {
                 $filePath = $dir . '/data.json';
-                $bytes = file_put_contents($filePath, $rawInput);
+                $bytes = file_put_contents($filePath, $encoded);
                 if ($bytes === false) {
                     $failedFolders[] = basename($dir);
                     continue;
@@ -148,7 +170,7 @@ class JsonBuilder
         }
 
         $file = $this->landingDir . '/data.json';
-        $bytes = file_put_contents($file, $rawInput);
+        $bytes = file_put_contents($file, $encoded);
         if ($bytes === false) {
             return ['success' => false, 'message' => 'Не вдалося зберегти landing/data.json'];
         }
@@ -255,5 +277,151 @@ class JsonBuilder
         }
 
         return $this->packageRoot . '/resources/admin.html';
+    }
+
+    private function saveSelectedTemplate(array $payload, string $template): array
+    {
+        if (!preg_match('/^[a-zA-Z0-9_-]+$/', $template)) {
+            return ['success' => false, 'message' => 'Некоректна назва шаблону'];
+        }
+
+        $targetTemplateDir = $this->landingDir . '/' . $template;
+        $sourceTemplateDir = $this->previewLandingDir . '/' . $template;
+
+        if (!is_dir($this->landingDir) && !mkdir($this->landingDir, 0755, true) && !is_dir($this->landingDir)) {
+            return ['success' => false, 'message' => 'Не вдалося створити директорію landing'];
+        }
+
+        if (is_dir($sourceTemplateDir)) {
+            $sourceReal = realpath($sourceTemplateDir);
+            $targetReal = is_dir($targetTemplateDir) ? realpath($targetTemplateDir) : false;
+            if ($sourceReal !== false && $sourceReal !== $targetReal) {
+                $this->copyDirectoryRecursive($sourceTemplateDir, $targetTemplateDir);
+            }
+        } elseif (!is_dir($targetTemplateDir)) {
+            return ['success' => false, 'message' => "Шаблон {$template} не знайдено в constructor/landing"];
+        }
+
+        unset($payload['template']);
+        $payload = $this->materializeImages($payload, $targetTemplateDir . '/uploads');
+
+        $encoded = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+        if ($encoded === false) {
+            return ['success' => false, 'message' => 'Не вдалося серіалізувати JSON'];
+        }
+
+        $bytes = file_put_contents($targetTemplateDir . '/data.json', $encoded);
+        if ($bytes === false) {
+            return ['success' => false, 'message' => "Не вдалося зберегти landing/{$template}/data.json"];
+        }
+
+        return [
+            'success' => true,
+            'message' => "Збережено шаблон {$template} в landing/{$template}",
+        ];
+    }
+
+    private function copyDirectoryRecursive(string $source, string $destination): void
+    {
+        if (!is_dir($destination) && !mkdir($destination, 0755, true) && !is_dir($destination)) {
+            throw new RuntimeException('Не вдалося створити директорію: ' . $destination);
+        }
+
+        $items = scandir($source);
+        if ($items === false) {
+            throw new RuntimeException('Не вдалося прочитати директорію: ' . $source);
+        }
+
+        foreach ($items as $item) {
+            if ($item === '.' || $item === '..') {
+                continue;
+            }
+
+            $sourcePath = $source . '/' . $item;
+            $destinationPath = $destination . '/' . $item;
+
+            if (is_dir($sourcePath)) {
+                $this->copyDirectoryRecursive($sourcePath, $destinationPath);
+                continue;
+            }
+
+            if (!copy($sourcePath, $destinationPath)) {
+                throw new RuntimeException('Не вдалося скопіювати файл: ' . $sourcePath);
+            }
+        }
+    }
+
+    private function materializeImages(array $payload, string $uploadsDir): array
+    {
+        if (!is_dir($uploadsDir) && !mkdir($uploadsDir, 0755, true) && !is_dir($uploadsDir)) {
+            throw new RuntimeException('Не вдалося створити директорію uploads');
+        }
+
+        if (isset($payload['priceData']) && is_array($payload['priceData'])) {
+            $img = isset($payload['priceData']['img']) ? (string) $payload['priceData']['img'] : '';
+            $payload['priceData']['img'] = $this->persistDataUriImage($img, $uploadsDir, 'product');
+        }
+
+        if (isset($payload['reviews']) && is_array($payload['reviews'])) {
+            foreach ($payload['reviews'] as $index => $review) {
+                if (!is_array($review)) {
+                    continue;
+                }
+
+                $img = isset($review['img']) ? (string) $review['img'] : '';
+                $payload['reviews'][$index]['img'] = $this->persistDataUriImage($img, $uploadsDir, 'review-' . ($index + 1));
+            }
+        }
+
+        return $payload;
+    }
+
+    private function persistDataUriImage(string $value, string $uploadsDir, string $namePrefix): string
+    {
+        if (!str_starts_with($value, 'data:image/')) {
+            return $value;
+        }
+
+        if (!preg_match('#^data:image/([a-zA-Z0-9.+-]+);base64,(.+)$#', $value, $matches)) {
+            return $value;
+        }
+
+        $binary = base64_decode($matches[2], true);
+        if ($binary === false) {
+            return $value;
+        }
+
+        $extension = $this->resolveImageExtension($matches[1]);
+        $fileName = $namePrefix . '-' . substr(sha1($binary), 0, 12) . '.' . $extension;
+        $path = $uploadsDir . '/' . $fileName;
+
+        if (file_put_contents($path, $binary) === false) {
+            throw new RuntimeException('Не вдалося зберегти фото: ' . $fileName);
+        }
+
+        return 'uploads/' . $fileName;
+    }
+
+    private function resolveImageExtension(string $mimeTail): string
+    {
+        $normalized = strtolower($mimeTail);
+
+        if ($normalized === 'jpeg' || $normalized === 'jpg' || $normalized === 'pjpeg') {
+            return 'jpg';
+        }
+        if ($normalized === 'png') {
+            return 'png';
+        }
+        if ($normalized === 'webp') {
+            return 'webp';
+        }
+        if ($normalized === 'gif') {
+            return 'gif';
+        }
+        if ($normalized === 'svg+xml') {
+            return 'svg';
+        }
+
+        return 'bin';
     }
 }

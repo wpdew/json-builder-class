@@ -7,7 +7,7 @@
 - React-адмінка конструктора (з `resources/admin.html`)
 - API для:
   - авторизації (`check_auth`, `login`, `logout`)
-  - збереження `data.json` у шаблони `landing/*`
+  - збереження вибраного шаблону у `landing/<template>`
   - FTP-вивантаження вибраного шаблону
 - Публічні шаблони в [public/landing/](/Users/aleks/WORK_PROJECT/GITHUB/json-builder-class/public/landing)
 
@@ -173,6 +173,19 @@ $razom = new Razom(__DIR__ . '/storage/razom-data');
 - `/order.php` -> `$razom->processOrder($_POST, $_SERVER, $_SESSION)`
 
 Тобто конструктор керує контентом шаблонів, а `wpdew/order` обробляє замовлення окремим endpoint.
+
+### Режим `constructor/landing` + `landing`
+
+Для вашого сценарію:
+
+- `constructor/landing` — прев’ю-джерело шаблонів у конструкторі
+- `landing` — бойова папка, куди зберігається тільки обраний шаблон
+
+При `save_json`:
+
+- копіюється тільки обраний шаблон
+- зберігається `landing/<template>/data.json`
+- base64-фото з `priceData.img` та `reviews[].img` переносяться у `landing/<template>/uploads/*`
 
 ## Готові приклади в репозиторії
 
