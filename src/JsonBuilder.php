@@ -566,57 +566,8 @@ PHP;
             throw new RuntimeException('Не вдалося створити _wpdew_order/autoload.php');
         }
 
-        $orderPhp = <<<'PHP'
-<?php
-
-declare(strict_types=1);
-
-require __DIR__ . '/_wpdew_order/autoload.php';
-
-use Wpdew\Order\Razom\Razom;
-
-session_start();
-
-if (!isset($_SESSION['utms']) || !is_array($_SESSION['utms'])) {
-    $_SESSION['utms'] = [];
-}
-
-$utmParams = ['utm_source', 'utm_medium', 'utm_term', 'utm_content', 'utm_campaign'];
-foreach ($utmParams as $utm) {
-    if (isset($_GET[$utm])) {
-        $_SESSION['utms'][$utm] = (string) $_GET[$utm];
-    }
-}
-
-$razom = new Razom(__DIR__ . '/razom-data');
-$result = $razom->processOrder($_POST, $_SERVER, $_SESSION);
-
-header('Content-Type: application/json; charset=UTF-8');
-echo json_encode($result, JSON_UNESCAPED_UNICODE);
-PHP;
-
-        if (file_put_contents($templateDir . '/order.php', $orderPhp) === false) {
-            throw new RuntimeException('Не вдалося створити landing шаблону order.php');
-        }
-
-        $adminPhp = <<<'PHP'
-<?php
-
-declare(strict_types=1);
-
-require __DIR__ . '/_wpdew_order/autoload.php';
-
-use Wpdew\Order\Razom\Razom;
-
-session_start();
-
-$razom = new Razom(__DIR__ . '/razom-data');
-echo $razom->renderAdmin($_SERVER, $_GET, $_POST, $_SESSION);
-PHP;
-
-        if (file_put_contents($templateDir . '/admin.php', $adminPhp) === false) {
-            throw new RuntimeException('Не вдалося створити landing шаблону admin.php');
-        }
+        $this->writeOrderScript($orderRoot, $templateDir, 'order.php');
+        $this->writeOrderScript($orderRoot, $templateDir, 'admin.php');
     }
 
     private function resolveOrderPackageRoot(): string
@@ -651,5 +602,101 @@ PHP;
         throw new RuntimeException(
             'Пакет wpdew/order не знайдено. Встановіть його через composer require wpdew/order'
         );
+    }
+
+    private function writeOrderScript(string $orderRoot, string $templateDir, string $scriptName): void
+    {
+        $targetPath = $templateDir . '/' . $scriptName;
+        $examplePath = $orderRoot . '/examples/' . $scriptName;
+
+        if (is_file($examplePath)) {
+            $content = file_get_contents($examplePath);
+            if ($content === false) {
+                throw new RuntimeException('Не вдалося прочитати ' . $examplePath);
+            }
+
+            $content = $this->rewriteAutoloadRequire($content);
+            if (file_put_contents($targetPath, $content) === false) {
+                throw new RuntimeException('Не вдалося створити landing шаблону ' . $scriptName);
+            }
+            return;
+        }
+
+        $fallback = $this->fallbackScript($scriptName);
+        if (file_put_contents($targetPath, $fallback) === false) {
+            throw new RuntimeException('Не вдалося створити landing шаблону ' . $scriptName);
+        }
+    }
+
+    private function rewriteAutoloadRequire(string $content): string
+    {
+        $replacement = "require __DIR__ . '/_wpdew_order/autoload.php';";
+
+        $replaced = preg_replace(
+            '/require\s+(?:dirname\(__DIR__\)\s*\.\s*)?[\'"](?:\.\/)?vendor\/autoload\.php[\'"]\s*;/',
+            $replacement,
+            $content,
+            1
+        );
+
+        if (is_string($replaced) && $replaced !== $content) {
+            return $replaced;
+        }
+
+        return preg_replace(
+            '/^\/\/\s*require\s+.*vendor\/autoload\.php.*$/m',
+            $replacement,
+            $content,
+            1
+        ) ?? $content;
+    }
+
+    private function fallbackScript(string $scriptName): string
+    {
+        if ($scriptName === 'admin.php') {
+            return <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/_wpdew_order/autoload.php';
+
+use Wpdew\Order\Razom\Razom;
+
+session_start();
+
+$razom = new Razom(__DIR__ . '/razom-data');
+echo $razom->renderAdmin($_SERVER, $_GET, $_POST, $_SESSION);
+PHP;
+        }
+
+        return <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/_wpdew_order/autoload.php';
+
+use Wpdew\Order\Razom\Razom;
+
+session_start();
+
+if (!isset($_SESSION['utms']) || !is_array($_SESSION['utms'])) {
+    $_SESSION['utms'] = [];
+}
+
+$utmParams = ['utm_source', 'utm_medium', 'utm_term', 'utm_content', 'utm_campaign'];
+foreach ($utmParams as $utm) {
+    if (isset($_GET[$utm])) {
+        $_SESSION['utms'][$utm] = (string) $_GET[$utm];
+    }
+}
+
+$razom = new Razom(__DIR__ . '/razom-data');
+$result = $razom->processOrder($_POST, $_SERVER, $_SESSION);
+
+header('Content-Type: application/json; charset=UTF-8');
+echo json_encode($result, JSON_UNESCAPED_UNICODE);
+PHP;
     }
 }

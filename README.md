@@ -188,6 +188,7 @@ $razom = new Razom(__DIR__ . '/storage/razom-data');
 - зберігається `landing/<template>/data.json`
 - base64-фото з `priceData.img` та `reviews[].img` переносяться у `landing/<template>/uploads/*`
 - автоматично додаються `landing/<template>/order.php` та `landing/<template>/admin.php`
+  (беруться з `wpdew/order/examples`, тому адмінка виглядає як у класі `wpdew/order`)
 - автоматично додається локальний runtime `landing/<template>/_wpdew_order/*` (класи `wpdew/order` для роботи без Composer на хостингу)
 
 У адмінці доступні кнопки:
