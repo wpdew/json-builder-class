@@ -18,6 +18,7 @@ class JsonBuilder
     private string $adminPassword;
     private string $packageRoot;
     private string $previewLandingDir;
+    private ?string $orderPackageDir;
 
     public function __construct(
         string $baseDir,
@@ -25,7 +26,8 @@ class JsonBuilder
         string $adminPassword = 'admin12345',
         ?string $adminTemplatePath = null,
         ?string $landingDir = null,
-        ?string $previewLandingDir = null
+        ?string $previewLandingDir = null,
+        ?string $orderPackageDir = null
     ) {
         $this->baseDir = rtrim($baseDir, '/');
         $this->packageRoot = dirname(__DIR__);
@@ -34,6 +36,7 @@ class JsonBuilder
         $this->adminTemplatePath = $adminTemplatePath ?? $this->resolveAdminTemplatePath();
         $this->landingDir = $landingDir ?? $this->baseDir . '/public/landing';
         $this->previewLandingDir = $previewLandingDir ?? $this->landingDir;
+        $this->orderPackageDir = $orderPackageDir !== null ? rtrim($orderPackageDir, '/') : null;
     }
 
     public function renderAdmin(): string
@@ -76,6 +79,14 @@ class JsonBuilder
 
         if ($action === 'upload_ftp') {
             return $this->uploadFtp($rawInput);
+        }
+
+        if ($action === 'clear_landing') {
+            try {
+                return $this->clearLanding($rawInput);
+            } catch (Throwable $e) {
+                return ['success' => false, 'message' => $e->getMessage()];
+            }
         }
 
         return ['success' => false, 'message' => 'Невідома дія'];
@@ -206,7 +217,10 @@ class JsonBuilder
 
         $localDir = $this->landingDir . '/' . $template;
         if (!is_dir($localDir)) {
-            return ['success' => false, 'message' => "Папку шаблону landing/{$template} не знайдено"];
+            return [
+                'success' => false,
+                'message' => "Папку landing/{$template} не знайдено. Спочатку натисніть «Зберегти в landing/»",
+            ];
         }
 
         $conn = ftp_connect($host, $port, 15);
@@ -292,9 +306,13 @@ class JsonBuilder
             return ['success' => false, 'message' => 'Не вдалося створити директорію landing'];
         }
 
+        if (is_dir($targetTemplateDir)) {
+            $this->deleteDirectoryRecursive($targetTemplateDir);
+        }
+
         if (is_dir($sourceTemplateDir)) {
             $sourceReal = realpath($sourceTemplateDir);
-            $targetReal = is_dir($targetTemplateDir) ? realpath($targetTemplateDir) : false;
+            $targetReal = false;
             if ($sourceReal !== false && $sourceReal !== $targetReal) {
                 $this->copyDirectoryRecursive($sourceTemplateDir, $targetTemplateDir);
             }
@@ -315,9 +333,11 @@ class JsonBuilder
             return ['success' => false, 'message' => "Не вдалося зберегти landing/{$template}/data.json"];
         }
 
+        $this->provisionOrderRuntime($targetTemplateDir);
+
         return [
             'success' => true,
-            'message' => "Збережено шаблон {$template} в landing/{$template}",
+            'message' => "Збережено шаблон {$template} в landing/{$template} (order.php + admin.php додано)",
         ];
     }
 
@@ -423,5 +443,213 @@ class JsonBuilder
         }
 
         return 'bin';
+    }
+
+    private function clearLanding(string $rawInput): array
+    {
+        if (!is_dir($this->landingDir)) {
+            return ['success' => true, 'message' => 'Папка landing вже порожня'];
+        }
+
+        $data = json_decode($rawInput, true);
+        if (!is_array($data)) {
+            $data = [];
+        }
+
+        $template = trim((string) ($data['template'] ?? ''));
+        if ($template !== '') {
+            if (!preg_match('/^[a-zA-Z0-9_-]+$/', $template)) {
+                return ['success' => false, 'message' => 'Некоректна назва шаблону'];
+            }
+
+            $target = $this->landingDir . '/' . $template;
+            if (!is_dir($target)) {
+                return ['success' => true, 'message' => "landing/{$template} вже порожня"];
+            }
+
+            $this->deleteDirectoryRecursive($target);
+            return ['success' => true, 'message' => "Очищено landing/{$template}"];
+        }
+
+        $items = scandir($this->landingDir);
+        if ($items === false) {
+            return ['success' => false, 'message' => 'Не вдалося прочитати папку landing'];
+        }
+
+        foreach ($items as $item) {
+            if ($item === '.' || $item === '..') {
+                continue;
+            }
+
+            $path = $this->landingDir . '/' . $item;
+            if (is_dir($path)) {
+                $this->deleteDirectoryRecursive($path);
+                continue;
+            }
+
+            if (!unlink($path)) {
+                return ['success' => false, 'message' => 'Не вдалося очистити папку landing'];
+            }
+        }
+
+        return ['success' => true, 'message' => 'Папку landing очищено'];
+    }
+
+    private function deleteDirectoryRecursive(string $path): void
+    {
+        $items = scandir($path);
+        if ($items === false) {
+            throw new RuntimeException('Не вдалося прочитати директорію: ' . $path);
+        }
+
+        foreach ($items as $item) {
+            if ($item === '.' || $item === '..') {
+                continue;
+            }
+
+            $childPath = $path . '/' . $item;
+            if (is_dir($childPath)) {
+                $this->deleteDirectoryRecursive($childPath);
+                continue;
+            }
+
+            if (!unlink($childPath)) {
+                throw new RuntimeException('Не вдалося видалити файл: ' . $childPath);
+            }
+        }
+
+        if (!rmdir($path)) {
+            throw new RuntimeException('Не вдалося видалити папку: ' . $path);
+        }
+    }
+
+    private function provisionOrderRuntime(string $templateDir): void
+    {
+        $orderRoot = $this->resolveOrderPackageRoot();
+        $sourceSrc = $orderRoot . '/src';
+        if (!is_dir($sourceSrc)) {
+            throw new RuntimeException('Не знайдено src у wpdew/order: ' . $sourceSrc);
+        }
+
+        $runtimeDir = $templateDir . '/_wpdew_order';
+        if (is_dir($runtimeDir)) {
+            $this->deleteDirectoryRecursive($runtimeDir);
+        }
+
+        $this->copyDirectoryRecursive($sourceSrc, $runtimeDir . '/src');
+
+        $autoload = <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+spl_autoload_register(static function (string $class): void {
+    $prefix = 'Wpdew\\Order\\';
+    if (strncmp($class, $prefix, strlen($prefix)) !== 0) {
+        return;
+    }
+
+    $relative = substr($class, strlen($prefix));
+    if ($relative === false) {
+        return;
+    }
+
+    $file = __DIR__ . '/src/' . str_replace('\\', '/', $relative) . '.php';
+    if (is_file($file)) {
+        require $file;
+    }
+});
+
+require __DIR__ . '/src/aliases.php';
+PHP;
+        if (file_put_contents($runtimeDir . '/autoload.php', $autoload) === false) {
+            throw new RuntimeException('Не вдалося створити _wpdew_order/autoload.php');
+        }
+
+        $orderPhp = <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/_wpdew_order/autoload.php';
+
+use Wpdew\Order\Razom\Razom;
+
+session_start();
+
+if (!isset($_SESSION['utms']) || !is_array($_SESSION['utms'])) {
+    $_SESSION['utms'] = [];
+}
+
+$utmParams = ['utm_source', 'utm_medium', 'utm_term', 'utm_content', 'utm_campaign'];
+foreach ($utmParams as $utm) {
+    if (isset($_GET[$utm])) {
+        $_SESSION['utms'][$utm] = (string) $_GET[$utm];
+    }
+}
+
+$razom = new Razom(__DIR__ . '/razom-data');
+$result = $razom->processOrder($_POST, $_SERVER, $_SESSION);
+
+header('Content-Type: application/json; charset=UTF-8');
+echo json_encode($result, JSON_UNESCAPED_UNICODE);
+PHP;
+
+        if (file_put_contents($templateDir . '/order.php', $orderPhp) === false) {
+            throw new RuntimeException('Не вдалося створити landing шаблону order.php');
+        }
+
+        $adminPhp = <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/_wpdew_order/autoload.php';
+
+use Wpdew\Order\Razom\Razom;
+
+session_start();
+
+$razom = new Razom(__DIR__ . '/razom-data');
+echo $razom->renderAdmin($_SERVER, $_GET, $_POST, $_SESSION);
+PHP;
+
+        if (file_put_contents($templateDir . '/admin.php', $adminPhp) === false) {
+            throw new RuntimeException('Не вдалося створити landing шаблону admin.php');
+        }
+    }
+
+    private function resolveOrderPackageRoot(): string
+    {
+        if ($this->orderPackageDir !== null && is_dir($this->orderPackageDir . '/src')) {
+            return $this->orderPackageDir;
+        }
+
+        if (class_exists(\Wpdew\Order\Razom\Razom::class)) {
+            $ref = new \ReflectionClass(\Wpdew\Order\Razom\Razom::class);
+            $path = $ref->getFileName();
+            if ($path !== false) {
+                $root = dirname($path, 3);
+                if (is_dir($root . '/src')) {
+                    return $root;
+                }
+            }
+        }
+
+        $candidates = [
+            $this->baseDir . '/../vendor/wpdew/order',
+            $this->baseDir . '/vendor/wpdew/order',
+            getcwd() . '/vendor/wpdew/order',
+        ];
+
+        foreach ($candidates as $candidate) {
+            if (is_dir($candidate . '/src')) {
+                return $candidate;
+            }
+        }
+
+        throw new RuntimeException(
+            'Пакет wpdew/order не знайдено. Встановіть його через composer require wpdew/order'
+        );
     }
 }

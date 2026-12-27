@@ -436,6 +436,33 @@
         }
       }
 
+      function openSavedLandingPreview() {
+        window.open(`../landing/${selectedTemplate}/`, '_blank');
+      }
+
+      async function clearLandingDir() {
+        const ok = window.confirm(`Очистити збережений шаблон landing/${selectedTemplate}?`);
+        if (!ok) {
+          return;
+        }
+
+        try {
+          const res = await fetch('api.php?action=clear_landing', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ template: selectedTemplate })
+          });
+          const data = await res.json();
+          if (data.success) {
+            setStatus('🧹 ' + data.message);
+          } else {
+            setStatus('❌ ' + data.message);
+          }
+        } catch (e) {
+          setStatus('❌ Помилка очищення landing');
+        }
+      }
+
       function clearLocal() {
         if (!isLocalStorageAvailable()) {
           setStatus('localStorage недоступний');
@@ -653,6 +680,12 @@
             </label>
             <button type="button" className="btn btn-success" onClick={saveToLandingDir}>
               💾 Зберегти в landing/
+            </button>
+            <button type="button" className="btn btn-outline-success" onClick={openSavedLandingPreview}>
+              👁️ Предпросмотр landing
+            </button>
+            <button type="button" className="btn btn-outline-danger" onClick={clearLandingDir}>
+              🗑️ Очистка landing
             </button>
             
             <div className="dropdown d-inline-block">

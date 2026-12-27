@@ -9,7 +9,7 @@
   - авторизації (`check_auth`, `login`, `logout`)
   - збереження вибраного шаблону у `landing/<template>`
   - FTP-вивантаження вибраного шаблону
-- Публічні шаблони в [public/landing/](/Users/aleks/WORK_PROJECT/GITHUB/json-builder-class/public/landing)
+- Шаблони превʼю в [constructor/landing/](/Users/aleks/WORK_PROJECT/GITHUB/json-builder-class/constructor/landing)
 
 ## Встановлення
 
@@ -20,13 +20,13 @@ composer install
 ## Локальний запуск
 
 ```bash
-php -S 127.0.0.1:8090 -t public
+php -S 127.0.0.1:8090
 ```
 
 Відкрити:
 
-- `http://127.0.0.1:8090/index.php` — адмінка
-- `http://127.0.0.1:8090/api.php?action=check_auth` — API
+- `http://127.0.0.1:8090/constructor/index.php` — адмінка
+- `http://127.0.0.1:8090/constructor/api.php?action=check_auth` — API
 
 ## Облікові дані за замовчуванням
 
@@ -169,7 +169,8 @@ $razom = new Razom(__DIR__ . '/storage/razom-data');
 
 Типова схема роутів:
 
-- `/constructor/index.php` -> `JsonBuilder::renderAdmin()` + `public/api.php`
+- `/constructor/index.php` -> `JsonBuilder::renderAdmin()` + `constructor/api.php`
+- `/constructor/api.php` -> API конструктора (`save_json`, `upload_ftp`, `clear_landing`)
 - `/order.php` -> `$razom->processOrder($_POST, $_SERVER, $_SESSION)`
 
 Тобто конструктор керує контентом шаблонів, а `wpdew/order` обробляє замовлення окремим endpoint.
@@ -186,32 +187,18 @@ $razom = new Razom(__DIR__ . '/storage/razom-data');
 - копіюється тільки обраний шаблон
 - зберігається `landing/<template>/data.json`
 - base64-фото з `priceData.img` та `reviews[].img` переносяться у `landing/<template>/uploads/*`
+- автоматично додаються `landing/<template>/order.php` та `landing/<template>/admin.php`
+- автоматично додається локальний runtime `landing/<template>/_wpdew_order/*` (класи `wpdew/order` для роботи без Composer на хостингу)
 
-## Готові приклади в репозиторії
+У адмінці доступні кнопки:
 
-- `examples/constructor/index.php` — сторінка конструктора
-- `examples/constructor/api.php` — API конструктора (`check_auth`, `login`, `logout`, `save_json`, `upload_ftp`)
-- `examples/order.php` — endpoint замовлень через `wpdew/order` (`Razom`)
+- `👁️ Предпросмотр landing` — відкриває збережений `landing/<template>`
+- `🗑️ Очистка landing` — очищає збережений `landing/<template>`
+- FTP-вивантаження бере файли саме з `landing/<template>` (збереженої копії)
 
-### Швидкий локальний тест прикладів
+## Робоча структура (без examples)
 
-1. Встановіть залежності (включно з `wpdew/order`):
-
-```bash
-composer update
-```
-
-2. Запустіть сервер з кореня пакета:
-
-```bash
-php -S 127.0.0.1:8090
-```
-
-3. Відкрийте:
-
-- `http://127.0.0.1:8090/examples/constructor/index.php`
-- `http://127.0.0.1:8090/examples/constructor/api.php?action=check_auth`
-
-4. Для замовлень використовуйте:
-
-- `http://127.0.0.1:8090/examples/order.php`
+- `constructor/index.php` — сторінка конструктора
+- `constructor/api.php` — API конструктора
+- `constructor/landing/*` — шаблони превʼю
+- `landing/*` — збережені/готові до FTP шаблони
