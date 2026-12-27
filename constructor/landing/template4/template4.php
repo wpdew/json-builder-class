@@ -372,28 +372,59 @@ $main_img = !empty($json_data['priceData']['img']) ? $json_data['priceData']['im
 
 			<button class="button-m">Замовити зараз</button>
 		<?php if (!empty($razomProducts)): ?>
-<div class="razom-upsells" data-razom-upsells-block="1" style="margin-top:14px;padding:12px;border:1px solid #d5dbe7;border-radius:12px;background:#fff;">
-    <div style="font-weight:700;margin-bottom:8px;">З цим товаром часто замовляють</div>
+<style>
+		.frequently-bought {
+			--fb-bg: #ffffff;
+			--fb-surface: #f8fafc;
+			--fb-border: #e2e8f0;
+			--fb-text: #0f172a;
+			--fb-muted: #64748b;
+			--fb-accent: #16a34a;
+			--fb-accent-soft: #f0fdf4;
+			--fb-danger: #94a3b8;
+			margin: 20px 0;padding: 16px;background: var(--fb-surface);border: 1px solid var(--fb-border);border-radius: 16px;font-family: inherit;color: var(--fb-text);
+		}
+		.frequently-bought h3 {margin: 0 0 12px;font-size: 16px;font-weight: 700;line-height: 1.3;text-align: center;}
+		.upsell-item {display: grid;grid-template-columns: 56px 1fr auto;align-items: center;gap: 12px;padding: 10px 12px;margin-bottom: 8px;background: var(--fb-bg);border: 1px solid var(--fb-border);border-radius: 12px;cursor: pointer;transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;user-select: none;}
+		.upsell-item:last-of-type {margin-bottom: 0;}
+		.upsell-item:hover {border-color: #cbd5e1;}
+		.upsell-item img {width: 56px;height: 56px;object-fit: cover;border-radius: 10px;border: 1px solid var(--fb-border);background: var(--fb-surface);display: block;}
+		.upsell-item > span {display: flex;flex-direction: column;gap: 4px;min-width: 0;}
+		.upsell-name {font-size: 14px;font-weight: 600;line-height: 1.3;color: var(--fb-text);white-space: nowrap;overflow: hidden;text-overflow: ellipsis;}
+		.upsell-price {display: flex;align-items: baseline;gap: 8px;font-size: 13px;}
+		.upsell-price s {color: var(--fb-danger);font-size: 12px;}
+		.upsell-price b {color: var(--fb-text);font-weight: 700;}
+		.upsell-checkbox {position: relative;appearance: none;-webkit-appearance: none;width: 46px;height: 26px;margin: 0;border-radius: 999px;background: #cbd5e1;cursor: pointer;flex-shrink: 0;transition: background-color 0.2s ease;}
+		.upsell-checkbox::after {content: "";position: absolute;top: 2px;left: 3px;width: 20px;height: 20px;border-radius: 50%;background: #ffffff;box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);}
+		.upsell-checkbox:checked {background: var(--fb-accent);}
+		.upsell-checkbox:checked::after {transform: translateX(20px);}
+		.upsell-checkbox:focus-visible {outline: 2px solid var(--fb-accent);outline-offset: 2px;}
+		.upsell-item:has(.upsell-checkbox:checked) {background: var(--fb-accent-soft);border-color: var(--fb-accent);box-shadow: 0 0 0 1px rgba(22, 163, 74, 0.15);}
+		.upsell-total {margin-top: 12px;padding-top: 12px;border-top: 1px dashed var(--fb-border);display: flex;justify-content: flex-start;align-items: center;font-size: 14px;font-weight: 600;color: var(--fb-muted);}
+		#upsell-total-value {color: var(--fb-text);font-size: 16px;font-weight: 700;padding: 0 10px;}
+		</style>
+<div class="frequently-bought" data-razom-upsells-block="1">
+    <h3>З цим товаром часто замовляють</h3>
     <?php foreach ($razomProducts as $product): ?>
-        <label style="display:grid;grid-template-columns:52px 1fr auto;gap:8px;align-items:center;margin-bottom:8px;border:1px solid #e8ecf3;border-radius:10px;padding:8px;">
-            <img src="<?= htmlspecialchars((string) $product['image'], ENT_QUOTES, 'UTF-8'); ?>" alt="" style="width:52px;height:52px;object-fit:cover;border-radius:8px;border:1px solid #d7dce8;">
+        <label class="upsell-item">
+            <img src="<?= htmlspecialchars((string) $product['image'], ENT_QUOTES, 'UTF-8'); ?>" alt="">
             <span>
-                <span style="display:block;font-weight:600;line-height:1.2;"><?= htmlspecialchars((string) $product['name'], ENT_QUOTES, 'UTF-8'); ?></span>
-                <span style="font-size:13px;color:#475467;">
+                <span class="upsell-name"><?= htmlspecialchars((string) $product['name'], ENT_QUOTES, 'UTF-8'); ?></span>
+                <span class="upsell-price">
                     <s><?= htmlspecialchars((string) $product['old_price'], ENT_QUOTES, 'UTF-8'); ?> грн</s>
                     <b><?= htmlspecialchars((string) $product['new_price'], ENT_QUOTES, 'UTF-8'); ?> грн</b>
                 </span>
             </span>
             <input
                 type="checkbox"
-                class="razom-upsell-checkbox"
+                class="upsell-checkbox"
                 data-id="<?= (int) $product['id']; ?>"
                 data-name="<?= htmlspecialchars((string) $product['name'], ENT_QUOTES, 'UTF-8'); ?>"
                 data-price="<?= htmlspecialchars((string) $product['new_price'], ENT_QUOTES, 'UTF-8'); ?>"
             >
         </label>
     <?php endforeach; ?>
-    <div style="font-size:14px;font-weight:700;">Допродажі: <span class="razom-upsell-total-value">0</span> грн</div>
+    <div class="upsell-total">Допродажі: <span id="upsell-total-value">0</span> грн</div>
 </div>
 <?php endif; ?>
 <input type="hidden" name="upsells" class="razom-upsells-field" value="[]">
@@ -437,9 +468,9 @@ $main_img = !empty($json_data['priceData']['img']) ? $json_data['priceData']['im
     if (!forms.length) return;
 
     forms.forEach(function (form) {
-        var checkboxes = form.querySelectorAll('.razom-upsell-checkbox');
+        var checkboxes = form.querySelectorAll('.upsell-checkbox');
         var upsellsField = form.querySelector('.razom-upsells-field');
-        var totalNode = form.querySelector('.razom-upsell-total-value');
+        var totalNode = form.querySelector('#upsell-total-value');
         if (!checkboxes.length || !upsellsField || !totalNode) return;
 
         function updateUpsells() {
