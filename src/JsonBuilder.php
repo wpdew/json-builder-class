@@ -301,19 +301,20 @@ class JsonBuilder
 
         $targetTemplateDir = $this->landingDir . '/' . $template;
         $sourceTemplateDir = $this->previewLandingDir . '/' . $template;
+        $sourceReal = realpath($sourceTemplateDir);
+        $targetReal = realpath($targetTemplateDir);
+        $isSameTemplateDir = $sourceReal !== false && $targetReal !== false && $sourceReal === $targetReal;
 
         if (!is_dir($this->landingDir) && !mkdir($this->landingDir, 0755, true) && !is_dir($this->landingDir)) {
             return ['success' => false, 'message' => 'Не вдалося створити директорію landing'];
         }
 
-        if (is_dir($targetTemplateDir)) {
+        if (is_dir($targetTemplateDir) && !$isSameTemplateDir) {
             $this->deleteDirectoryRecursive($targetTemplateDir);
         }
 
         if (is_dir($sourceTemplateDir)) {
-            $sourceReal = realpath($sourceTemplateDir);
-            $targetReal = false;
-            if ($sourceReal !== false && $sourceReal !== $targetReal) {
+            if (!$isSameTemplateDir) {
                 $this->copyDirectoryRecursive($sourceTemplateDir, $targetTemplateDir);
             }
         } elseif (!is_dir($targetTemplateDir)) {
