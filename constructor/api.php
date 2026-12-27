@@ -43,7 +43,11 @@ use Wpdew\JsonBuilder\JsonBuilder;
 session_start();
 
 $projectRoot = dirname(dirname($autoloadPath));
-$landingDir = is_dir($projectRoot . '/landing') ? $projectRoot . '/landing' : $constructorDir . '/landing';
+$workspaceRoot = dirname($constructorDir);
+$landingDir = $workspaceRoot . '/landing';
+$orderPackageDir = is_dir($projectRoot . '/vendor/wpdew/order')
+    ? $projectRoot . '/vendor/wpdew/order'
+    : $workspaceRoot . '/vendor/wpdew/order';
 
 $packageDir = dirname((new ReflectionClass(JsonBuilder::class))->getFileName(), 2);
 $builder = new JsonBuilder(
@@ -53,7 +57,7 @@ $builder = new JsonBuilder(
     $packageDir . '/resources/admin.html',
     $landingDir,
     $constructorDir . '/landing',
-    $projectRoot . '/vendor/wpdew/order'
+    $orderPackageDir
 );
 $result = $builder->handleApi($_SERVER, $_GET, (string) file_get_contents('php://input'), $_SESSION);
 
