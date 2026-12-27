@@ -1,0 +1,15 @@
+{
+    "name": "wpdew/json-builder-class",
+    "description": "JSON landing constructor with admin auth, template save and FTP upload",
+    "type": "library",
+    "license": "MIT",
+    "autoload": {
+        "psr-4": {
+            "Wpdew\\JsonBuilder\\": "src/"
+        }
+    },
+    "require": {
+        "php": "^8.1",
+        "ext-json": "*"
+    }
+}
