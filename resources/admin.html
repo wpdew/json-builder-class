@@ -258,8 +258,8 @@
             setIsAuthenticated(false);
           }
         } catch (e) {
-          setIsAuthenticated(true);
-          initApp();
+          setIsAuthenticated(false);
+          setLoginError('Помилка з’єднання з сервером авторизації');
         } finally {
           setAuthLoading(false);
         }
