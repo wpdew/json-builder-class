@@ -4,28 +4,34 @@ declare(strict_types=1);
 
 function resolveAutoloadPath(string $constructorDir): string
 {
-    $paths = [
-        dirname($constructorDir) . '/vendor/autoload.php',
-        $constructorDir . '/vendor/autoload.php',
-    ];
+    $currentDir = rtrim($constructorDir, '/');
 
-    foreach ($paths as $path) {
-        if (is_file($path)) {
-            return $path;
+    for ($i = 0; $i < 8; $i++) {
+        $autoloadPath = $currentDir . '/vendor/autoload.php';
+        if (is_file($autoloadPath)) {
+            return $autoloadPath;
         }
+
+        $parentDir = dirname($currentDir);
+        if ($parentDir === $currentDir) {
+            break;
+        }
+
+        $currentDir = $parentDir;
     }
 
     throw new RuntimeException('Cannot find vendor/autoload.php near constructor directory');
 }
 
 $constructorDir = __DIR__;
-require resolveAutoloadPath($constructorDir);
+$autoloadPath = resolveAutoloadPath($constructorDir);
+require $autoloadPath;
 
 use Wpdew\JsonBuilder\JsonBuilder;
 
 session_start();
 
-$projectRoot = is_dir(dirname($constructorDir) . '/vendor') ? dirname($constructorDir) : $constructorDir;
+$projectRoot = dirname(dirname($autoloadPath));
 $landingDir = is_dir($projectRoot . '/landing') ? $projectRoot . '/landing' : $constructorDir . '/landing';
 
 $packageDir = dirname((new ReflectionClass(JsonBuilder::class))->getFileName(), 2);

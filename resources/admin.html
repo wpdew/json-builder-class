@@ -256,6 +256,9 @@
             initApp();
           } else {
             setIsAuthenticated(false);
+            if (data.message) {
+              setLoginError(data.message);
+            }
           }
         } catch (e) {
           setIsAuthenticated(false);

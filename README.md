@@ -205,6 +205,6 @@ $razom = new Razom(__DIR__ . '/storage/razom-data');
 - `constructor/landing/*` — шаблони превʼю
 - `landing/*` — збережені/готові до FTP шаблони
 
-`constructor/index.php` і `constructor/api.php` підтримують обидва варіанти розміщення `vendor`:
-- `../vendor` (класична структура проекту)
-- `./vendor` (коли папку `constructor` винесено в окремий демо-проект)
+`constructor/index.php` і `constructor/api.php` автоматично шукають `vendor/autoload.php`
+у поточній директорії `constructor` і вище по батьківських директоріях
+(підходить для класичної структури і для винесеного демо-проекту).
