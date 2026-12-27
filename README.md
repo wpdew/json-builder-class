@@ -102,7 +102,14 @@ use Wpdew\JsonBuilder\JsonBuilder;
 
 session_start();
 
-$builder = new JsonBuilder(__DIR__ . '/..');
+$packageDir = dirname((new ReflectionClass(JsonBuilder::class))->getFileName(), 2);
+$builder = new JsonBuilder(
+    __DIR__ . '/..',
+    'admin',
+    'admin12345',
+    $packageDir . '/resources/admin.html',
+    __DIR__ . '/../landing'
+);
 echo $builder->renderAdmin();
 ```
 
@@ -149,7 +156,14 @@ use Wpdew\Order\Razom\Razom;
 
 session_start();
 
-$builder = new JsonBuilder(__DIR__ . '/vendor/wpdew/json-builder-class');
+$packageDir = dirname((new ReflectionClass(JsonBuilder::class))->getFileName(), 2);
+$builder = new JsonBuilder(
+    __DIR__,
+    'admin',
+    'admin12345',
+    $packageDir . '/resources/admin.html',
+    __DIR__ . '/landing'
+);
 $razom = new Razom(__DIR__ . '/storage/razom-data');
 ```
 

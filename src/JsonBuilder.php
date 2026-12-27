@@ -16,6 +16,7 @@ class JsonBuilder
     private string $adminTemplatePath;
     private string $adminLogin;
     private string $adminPassword;
+    private string $packageRoot;
 
     public function __construct(
         string $baseDir,
@@ -25,14 +26,19 @@ class JsonBuilder
         ?string $landingDir = null
     ) {
         $this->baseDir = rtrim($baseDir, '/');
+        $this->packageRoot = dirname(__DIR__);
         $this->adminLogin = $adminLogin;
         $this->adminPassword = $adminPassword;
-        $this->adminTemplatePath = $adminTemplatePath ?? $this->baseDir . '/resources/admin.html';
+        $this->adminTemplatePath = $adminTemplatePath ?? $this->resolveAdminTemplatePath();
         $this->landingDir = $landingDir ?? $this->baseDir . '/public/landing';
     }
 
     public function renderAdmin(): string
     {
+        if (!is_file($this->adminTemplatePath)) {
+            throw new RuntimeException('Admin template not found: ' . $this->adminTemplatePath);
+        }
+
         $html = file_get_contents($this->adminTemplatePath);
         if ($html === false) {
             throw new RuntimeException('Admin template not found: ' . $this->adminTemplatePath);
@@ -239,5 +245,15 @@ class JsonBuilder
                 throw new RuntimeException('Помилка завантаження файлу: ' . $localFilePath);
             }
         }
+    }
+
+    private function resolveAdminTemplatePath(): string
+    {
+        $baseTemplate = $this->baseDir . '/resources/admin.html';
+        if (is_file($baseTemplate)) {
+            return $baseTemplate;
+        }
+
+        return $this->packageRoot . '/resources/admin.html';
     }
 }
