@@ -1,4 +1,30 @@
 <?php
+if (!defined('__RAZOM_UPSELLS_BOOTSTRAP__')) {
+    define('__RAZOM_UPSELLS_BOOTSTRAP__', true);
+
+    if (is_file(__DIR__ . '/_wpdew_order/autoload.php')) {
+        require_once __DIR__ . '/_wpdew_order/autoload.php';
+    }
+
+    $razomProducts = [];
+    if (class_exists(\Wpdew\Order\Razom\Storage::class)) {
+        try {
+            $razomStorage = new \Wpdew\Order\Razom\Storage(__DIR__ . '/razom-data');
+            $razomPdo = $razomStorage->db();
+            $razomStmt = $razomPdo->query(
+                'SELECT id, name, old_price, new_price, image, description
+                 FROM upsale_products
+                 WHERE is_razom = 1
+                 ORDER BY sort_order ASC, id ASC'
+            );
+            $razomProducts = $razomStmt->fetchAll(PDO::FETCH_ASSOC);
+        } catch (Throwable $e) {
+            $razomProducts = [];
+        }
+    }
+}
+?>
+<?php
 session_start();
 
 // --- ЗАВАНТАЖЕННЯ ДАНИХ З JSON ---
@@ -421,7 +447,33 @@ $_SESSION['tiktok'] = $tiktok;
 				<input class="order__input" type="tel" name="phone" placeholder="+(380) XX-XXX-XX-XX" required="" minlength="9" maxlength="19" autocomplete="tel" inputmode="tel">
 			</div>
 			<button class="order__submit button-m" type="submit">ЗАМОВИТИ ЗІ ЗНИЖКОЮ -<?= $discount; ?>%</button>
-		</form>
+		<?php if (!empty($razomProducts)): ?>
+<div class="razom-upsells" data-razom-upsells-block="1" style="margin-top:14px;padding:12px;border:1px solid #d5dbe7;border-radius:12px;background:#fff;">
+    <div style="font-weight:700;margin-bottom:8px;">З цим товаром часто замовляють</div>
+    <?php foreach ($razomProducts as $product): ?>
+        <label style="display:grid;grid-template-columns:52px 1fr auto;gap:8px;align-items:center;margin-bottom:8px;border:1px solid #e8ecf3;border-radius:10px;padding:8px;">
+            <img src="<?= htmlspecialchars((string) $product['image'], ENT_QUOTES, 'UTF-8'); ?>" alt="" style="width:52px;height:52px;object-fit:cover;border-radius:8px;border:1px solid #d7dce8;">
+            <span>
+                <span style="display:block;font-weight:600;line-height:1.2;"><?= htmlspecialchars((string) $product['name'], ENT_QUOTES, 'UTF-8'); ?></span>
+                <span style="font-size:13px;color:#475467;">
+                    <s><?= htmlspecialchars((string) $product['old_price'], ENT_QUOTES, 'UTF-8'); ?> грн</s>
+                    <b><?= htmlspecialchars((string) $product['new_price'], ENT_QUOTES, 'UTF-8'); ?> грн</b>
+                </span>
+            </span>
+            <input
+                type="checkbox"
+                class="razom-upsell-checkbox"
+                data-id="<?= (int) $product['id']; ?>"
+                data-name="<?= htmlspecialchars((string) $product['name'], ENT_QUOTES, 'UTF-8'); ?>"
+                data-price="<?= htmlspecialchars((string) $product['new_price'], ENT_QUOTES, 'UTF-8'); ?>"
+            >
+        </label>
+    <?php endforeach; ?>
+    <div style="font-size:14px;font-weight:700;">Допродажі: <span class="razom-upsell-total-value">0</span> грн</div>
+</div>
+<?php endif; ?>
+<input type="hidden" name="upsells" class="razom-upsells-field" value="[]">
+</form>
 
 		<p class="order__safe">🔒 Ваші дані захищені та не передаються третім особам</p>
 
@@ -620,5 +672,42 @@ $_SESSION['tiktok'] = $tiktok;
 	</script>
 
 	
+<script>
+/* __RAZOM_UPSELLS_SCRIPT__ */
+(function () {
+    var forms = document.querySelectorAll('form[action="order.php"]');
+    if (!forms.length) return;
+
+    forms.forEach(function (form) {
+        var checkboxes = form.querySelectorAll('.razom-upsell-checkbox');
+        var upsellsField = form.querySelector('.razom-upsells-field');
+        var totalNode = form.querySelector('.razom-upsell-total-value');
+        if (!checkboxes.length || !upsellsField || !totalNode) return;
+
+        function updateUpsells() {
+            var upsells = [];
+            var total = 0;
+            checkboxes.forEach(function (checkbox) {
+                if (!checkbox.checked) return;
+                var price = parseFloat(checkbox.getAttribute('data-price') || '0');
+                total += price;
+                upsells.push({
+                    id: checkbox.getAttribute('data-id') || '',
+                    name: checkbox.getAttribute('data-name') || '',
+                    price: price,
+                    count: 1
+                });
+            });
+            upsellsField.value = JSON.stringify(upsells);
+            totalNode.textContent = String(total);
+        }
+
+        checkboxes.forEach(function (checkbox) {
+            checkbox.addEventListener('change', updateUpsells);
+        });
+        updateUpsells();
+    });
+})();
+</script>
 </body>
 </html>
