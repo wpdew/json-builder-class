@@ -1,4 +1,4 @@
-# wpdew/wpdew-json-builder
+# wpdew/json-builder-class
 
 Окремий пакет конструктора JSON-лендінгів (frontend + backend API) на базі `reakt_konstruktor`.
 
