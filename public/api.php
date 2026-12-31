@@ -12,4 +12,4 @@ $builder = new JsonBuilder(dirname(__DIR__));
 $result = $builder->handleApi($_SERVER, $_GET, (string) file_get_contents('php://input'), $_SESSION);
 
 header('Content-Type: application/json; charset=UTF-8');
-echo json_encode($result, JSON_UNESCAPED_UNICODE);
+echo json_encode($result, JSON_UNESCAPED_UNICODE); 

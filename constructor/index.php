@@ -43,7 +43,7 @@ $builder = new JsonBuilder(
     $projectRoot,
     'admin',
     'admin12345',
-    $packageDir . '/resources/admin.html',
+    $packageDir . '/resources/admin.html', 
     $landingDir,
     $constructorDir . '/landing',
     $orderPackageDir

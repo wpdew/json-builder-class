@@ -315,7 +315,7 @@ class JsonBuilder
 
     /**
      * @param resource $conn
-     */
+     */ 
     private function uploadDirRecursive($conn, string $localPath, string $remotePath): void
     {
         if ($remotePath === '') {
