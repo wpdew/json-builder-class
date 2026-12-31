@@ -1,5 +1,5 @@
 {
-    "name": "wpdew/json-builder-class",
+    "name": "wpdew/wpdew-json-builder",
     "description": "JSON landing constructor with admin auth, template save and FTP upload",
     "type": "library",
     "license": "MIT",
