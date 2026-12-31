@@ -6,6 +6,7 @@ namespace Wpdew\JsonBuilder;
 
 use RuntimeException;
 use Throwable;
+use ZipArchive;
 
 class JsonBuilder
 {
@@ -77,6 +78,10 @@ class JsonBuilder
             return $this->saveJson($rawInput);
         }
 
+        if ($action === 'load_json') {
+            return $this->loadJson($get);
+        }
+
         if ($action === 'upload_ftp') {
             return $this->uploadFtp($rawInput);
         }
@@ -90,6 +95,43 @@ class JsonBuilder
         }
 
         return ['success' => false, 'message' => 'Невідома дія'];
+    }
+
+    public function createLandingArchive(array $get, array $session): array
+    {
+        if (!$this->isAuthenticated($session)) {
+            return ['success' => false, 'message' => 'Неавторизований доступ'];
+        }
+
+        $template = trim((string) ($get['template'] ?? ''));
+        if (!preg_match('/^[a-zA-Z0-9_-]+$/', $template)) {
+            return ['success' => false, 'message' => 'Некоректна назва шаблону'];
+        }
+
+        $templateDir = $this->landingDir . '/' . $template;
+        if (!is_dir($templateDir)) {
+            return [
+                'success' => false,
+                'message' => "Папку landing/{$template} не знайдено. Спочатку натисніть «Зберегти в landing/»",
+            ];
+        }
+
+        if (!class_exists(ZipArchive::class)) {
+            return ['success' => false, 'message' => 'PHP ZipArchive extension is not available'];
+        }
+
+        try {
+            $archivePath = $this->buildLandingArchive($template, $templateDir);
+        } catch (Throwable $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+
+        return [
+            'success' => true,
+            'file' => $archivePath,
+            'filename' => $template . '-landing.zip',
+            'mime' => 'application/zip',
+        ];
     }
 
     private function login(string $rawInput, array &$session): array
@@ -119,6 +161,30 @@ class JsonBuilder
     private function isAuthenticated(array $session): bool
     {
         return isset($session[self::SESSION_AUTH_KEY]) && $session[self::SESSION_AUTH_KEY] === true;
+    }
+
+    private function loadJson(array $get): array
+    {
+        $template = trim((string) ($get['template'] ?? ''));
+        if (!preg_match('/^[a-zA-Z0-9_-]+$/', $template)) {
+            return ['success' => false, 'message' => 'Некоректна назва шаблону'];
+        }
+
+        $file = $this->previewLandingDir . '/' . $template . '/data.json';
+        if (!is_file($file)) {
+            $file = $this->landingDir . '/' . $template . '/data.json';
+        }
+
+        if (!is_file($file)) {
+            return ['success' => true, 'data' => []];
+        }
+
+        $decoded = json_decode((string) file_get_contents($file), true);
+        if (!is_array($decoded)) {
+            return ['success' => false, 'message' => 'data.json містить некоректний JSON'];
+        }
+
+        return ['success' => true, 'data' => $decoded];
     }
 
     private function saveJson(string $rawInput): array
@@ -379,6 +445,27 @@ class JsonBuilder
             throw new RuntimeException('Не вдалося створити директорію uploads');
         }
 
+        if (isset($payload['blocks']) && is_array($payload['blocks'])) {
+            foreach ($payload['blocks'] as $index => $block) {
+                if (!is_array($block)) {
+                    continue;
+                }
+
+                $content = isset($block['content']) ? (string) $block['content'] : '';
+                if ($content === '') {
+                    continue;
+                }
+
+                $payload['blocks'][$index]['content'] = $this->materializeHtmlInlineImages(
+                    $content,
+                    $uploadsDir,
+                    'block-' . ($index + 1)
+                );
+            }
+        }
+
+        $payload = $this->materializeNestedImages($payload, $uploadsDir);
+
         if (isset($payload['priceData']) && is_array($payload['priceData'])) {
             $img = isset($payload['priceData']['img']) ? (string) $payload['priceData']['img'] : '';
             $payload['priceData']['img'] = $this->persistDataUriImage($img, $uploadsDir, 'product');
@@ -396,6 +483,45 @@ class JsonBuilder
         }
 
         return $payload;
+    }
+
+    private function materializeHtmlInlineImages(string $html, string $uploadsDir, string $namePrefix): string
+    {
+        $counter = 0;
+        $replaced = preg_replace_callback(
+            '/(src\s*=\s*["\'])(data:image\/[a-zA-Z0-9.+-]+;base64,[^"\']+)(["\'])/i',
+            function (array $matches) use ($uploadsDir, $namePrefix, &$counter): string {
+                $counter++;
+                $savedPath = $this->persistDataUriImage($matches[2], $uploadsDir, $namePrefix . '-' . $counter);
+                return $matches[1] . htmlspecialchars($savedPath, ENT_QUOTES, 'UTF-8') . $matches[3];
+            },
+            $html
+        );
+
+        return is_string($replaced) ? $replaced : $html;
+    }
+
+    private function materializeNestedImages(array $payload, string $uploadsDir): array
+    {
+        $counter = 0;
+
+        $walk = function ($value) use (&$walk, $uploadsDir, &$counter) {
+            if (is_array($value)) {
+                foreach ($value as $key => $item) {
+                    $value[$key] = $walk($item);
+                }
+                return $value;
+            }
+
+            if (!is_string($value) || !str_starts_with($value, 'data:image/')) {
+                return $value;
+            }
+
+            $counter++;
+            return $this->persistDataUriImage($value, $uploadsDir, 'template-image-' . $counter);
+        };
+
+        return $walk($payload);
     }
 
     private function persistDataUriImage(string $value, string $uploadsDir, string $namePrefix): string
@@ -445,6 +571,68 @@ class JsonBuilder
         }
 
         return 'bin';
+    }
+
+    private function buildLandingArchive(string $template, string $templateDir): string
+    {
+        $archivePath = rtrim(sys_get_temp_dir(), '/') . '/landing-' . $template . '-' . bin2hex(random_bytes(6)) . '.zip';
+        $zip = new ZipArchive();
+        $openResult = $zip->open($archivePath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        if ($openResult !== true) {
+            throw new RuntimeException('Не вдалося створити ZIP архів');
+        }
+
+        try {
+            $this->addDirectoryToZip($zip, $templateDir, $template);
+        } catch (Throwable $e) {
+            $zip->close();
+            if (is_file($archivePath)) {
+                unlink($archivePath);
+            }
+            throw $e;
+        }
+
+        if (!$zip->close()) {
+            if (is_file($archivePath)) {
+                unlink($archivePath);
+            }
+            throw new RuntimeException('Не вдалося завершити ZIP архів');
+        }
+
+        return $archivePath;
+    }
+
+    private function addDirectoryToZip(ZipArchive $zip, string $sourceDir, string $archiveRoot): void
+    {
+        $sourceDir = rtrim($sourceDir, '/');
+        $archiveRoot = trim($archiveRoot, '/');
+
+        $items = scandir($sourceDir);
+        if ($items === false) {
+            throw new RuntimeException('Не вдалося прочитати директорію: ' . $sourceDir);
+        }
+
+        if ($archiveRoot !== '') {
+            $zip->addEmptyDir($archiveRoot);
+        }
+
+        foreach ($items as $item) {
+            if ($item === '.' || $item === '..') {
+                continue;
+            }
+
+            $absolutePath = $sourceDir . '/' . $item;
+            $relativePath = $archiveRoot === '' ? $item : $archiveRoot . '/' . $item;
+
+            if (is_dir($absolutePath)) {
+                $this->addDirectoryToZip($zip, $absolutePath, $relativePath);
+                continue;
+            }
+
+            if (!$zip->addFile($absolutePath, $relativePath)) {
+                throw new RuntimeException('Не вдалося додати файл до архіву: ' . $relativePath);
+            }
+        }
     }
 
     private function clearLanding(string $rawInput): array

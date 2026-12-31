@@ -113,8 +113,83 @@
   <script type="text/babel">
     const { useState, useEffect, useRef } = React;
 
+    async function readImageAsOptimizedDataUrl(file, options = {}) {
+      const { maxFileSizeMb = 12, maxSide = 1600, quality = 0.85 } = options;
+      const maxBytes = maxFileSizeMb * 1024 * 1024;
+
+      if (!file) {
+        throw new Error('Файл не обрано');
+      }
+
+      if (!file.type.startsWith('image/')) {
+        throw new Error('Підтримуються лише зображення');
+      }
+
+      if (file.size > maxBytes) {
+        throw new Error(`Фото занадто велике. Максимум ${maxFileSizeMb} МБ`);
+      }
+
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Не вдалося прочитати файл'));
+        reader.onload = () => resolve(reader.result);
+        reader.readAsDataURL(file);
+      });
+
+      const image = await new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Некоректний формат фото'));
+        img.onload = () => resolve(img);
+        img.src = dataUrl;
+      });
+
+      const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+
+      const context = canvas.getContext('2d');
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+      try {
+        return canvas.toDataURL('image/webp', quality);
+      } catch {
+        return dataUrl;
+      }
+    }
+
+    function getConstructorBasePath() {
+      const path = window.location.pathname;
+      const hasFileName = /\/[^/]+\.[^/]+$/.test(path);
+      return hasFileName
+        ? path.replace(/\/[^/]*$/, '/')
+        : (path.endsWith('/') ? path : path + '/');
+    }
+
+    function resolveTemplateAssetUrl(template, value) {
+      if (typeof value !== 'string') {
+        return '';
+      }
+
+      const trimmed = value.trim();
+      if (!trimmed) {
+        return '';
+      }
+
+      if (/^(data:|blob:|https?:\/\/|\/\/)/i.test(trimmed)) {
+        return trimmed;
+      }
+
+      if (trimmed.startsWith('/')) {
+        return trimmed;
+      }
+
+      const normalized = trimmed.replace(/^\.?\//, '');
+      return `${getConstructorBasePath()}landing/${template}/${normalized}`;
+    }
+
     // Компонент нативного WYSIWYG редактора з підтримкою завантаження фото
-    function RichTextEditor({ value, onChange }) {
+    function RichTextEditor({ value, onChange, onStatusChange }) {
       const editorRef = useRef(null);
       const fileInputRef = useRef(null);
 
@@ -136,17 +211,26 @@
         if (url) execCmd('createLink', url);
       };
 
-      // Завантаження файлу з ПК та вставка в редактор у форматі Base64
-      const handleImageFileUpload = (e) => {
+      const handleImageFileUpload = async (e) => {
         const file = e.target.files[0];
-        if (file) {
-          const reader = new FileReader();
-          reader.onload = (evt) => {
-            execCmd('insertImage', evt.target.result);
-          };
-          reader.readAsDataURL(file);
+        if (!file) {
+          e.target.value = '';
+          return;
         }
-        e.target.value = ''; // Скидаємо інпут для можливості повторного вибору того самого файлу
+
+        try {
+          const optimized = await readImageAsOptimizedDataUrl(file);
+          execCmd('insertImage', optimized);
+          if (typeof onStatusChange === 'function') {
+            onStatusChange('✅ Зображення додано в блок');
+          }
+        } catch (error) {
+          if (typeof onStatusChange === 'function') {
+            onStatusChange(`❌ ${error.message}`);
+          }
+        }
+
+        e.target.value = '';
       };
 
       return (
@@ -216,10 +300,11 @@
 
       const [blocks, setBlocks] = useState([]);
       const [reviews, setReviews] = useState([]);
+      const [template9Data, setTemplate9Data] = useState({});
       const [isUploading, setIsUploading] = useState(false);
       
       // Список шаблонів та обраний шаблон для FTP
-      const [templates, setTemplates] = useState(['template1', 'template2', 'template3', 'template4', 'template5', 'template6', 'template7', 'template8']);
+      const [templates, setTemplates] = useState(['template1', 'template2', 'template3', 'template4', 'template5', 'template6', 'template7', 'template8', 'template9']);
       const [selectedTemplate, setSelectedTemplate] = useState('template1');
 
       const [priceData, setPriceData] = useState({
@@ -255,6 +340,12 @@
       useEffect(() => {
         checkAuth();
       }, []);
+
+      useEffect(() => {
+        if (isAuthenticated) {
+          loadTemplateJson(selectedTemplate);
+        }
+      }, [selectedTemplate, isAuthenticated]);
 
       const checkAuth = async () => {
         try {
@@ -324,6 +415,126 @@
         }));
       }
 
+      async function loadTemplateJson(template) {
+        try {
+          const res = await fetch(apiActionUrl('load_json') + '&template=' + encodeURIComponent(template));
+          const data = await res.json();
+          if (data.success && data.data) {
+            if (template === 'template9') {
+              setTemplate9Data(data.data);
+              setStatus(`Завантажено ${template}/data.json`);
+              return;
+            }
+
+            const parsed = data.data;
+            if (Array.isArray(parsed.blocks)) {
+              setBlocks(normalizeIds(parsed.blocks));
+            } else {
+              setBlocks([]);
+            }
+
+            if (Array.isArray(parsed.reviews)) {
+              setReviews(normalizeIds(parsed.reviews, true));
+            } else {
+              setReviews([]);
+            }
+
+            if (parsed.priceData && typeof parsed.priceData === 'object') {
+              setPriceData({
+                id: '5',
+                productname: '',
+                title: '',
+                subtitle: '',
+                oldPrice: '',
+                newPrice: '',
+                img: '',
+                ...parsed.priceData
+              });
+            } else {
+              setPriceData({
+                id: '5',
+                productname: '',
+                title: '',
+                subtitle: '',
+                oldPrice: '',
+                newPrice: '',
+                img: ''
+              });
+            }
+
+            setStatus(`Завантажено ${template}/data.json`);
+          }
+        } catch (e) {
+          setStatus('❌ Не вдалося завантажити data.json шаблону');
+        }
+      }
+
+      function updateTemplate9Field(field, value) {
+        setTemplate9Data(prev => ({ ...prev, [field]: value }));
+      }
+
+      function updateTemplate9Array(field, index, value) {
+        setTemplate9Data(prev => ({
+          ...prev,
+          [field]: (Array.isArray(prev[field]) ? prev[field] : []).map((item, itemIndex) =>
+            itemIndex === index ? value : item
+          )
+        }));
+      }
+
+      function addTemplate9ArrayItem(field, value = '') {
+        setTemplate9Data(prev => ({
+          ...prev,
+          [field]: [...(Array.isArray(prev[field]) ? prev[field] : []), value]
+        }));
+      }
+
+      function removeTemplate9ArrayItem(field, index) {
+        setTemplate9Data(prev => ({
+          ...prev,
+          [field]: (Array.isArray(prev[field]) ? prev[field] : []).filter((_, itemIndex) => itemIndex !== index)
+        }));
+      }
+
+      function updateTemplate9Review(index, field, value) {
+        setTemplate9Data(prev => ({
+          ...prev,
+          reviews: (Array.isArray(prev.reviews) ? prev.reviews : []).map((item, itemIndex) =>
+            itemIndex === index ? { ...item, [field]: value } : item
+          )
+        }));
+      }
+
+      function updateTemplate9Faq(index, field, value) {
+        setTemplate9Data(prev => ({
+          ...prev,
+          faq: (Array.isArray(prev.faq) ? prev.faq : []).map((item, itemIndex) =>
+            itemIndex === index ? { ...item, [field]: value } : item
+          )
+        }));
+      }
+
+      function updateTemplate9Price(field, value) {
+        setTemplate9Data(prev => ({
+          ...prev,
+          priceData: { ...(prev.priceData || {}), [field]: value }
+        }));
+      }
+
+      async function handleTemplate9GalleryUpload(field, index, e) {
+        const file = e.target.files[0];
+        if (!file) return;
+        try {
+          const optimized = await readImageAsOptimizedDataUrl(file);
+          updateTemplate9Array(field, index, optimized);
+          setStatus('✅ Фото підготовлено для збереження');
+        } catch (error) {
+          setStatus(`❌ ${error.message}`);
+        } finally {
+          e.target.value = '';
+        }
+      }
+
       function initApp() {
         if (!isLocalStorageAvailable()) {
           setBlocks([{ id: 1, content: '<p>localStorage недоступний</p>', isHtml: false }]);
@@ -384,7 +595,9 @@
           setStatus('localStorage недоступний');
           return;
         }
-        const toSave = { blocks, priceData, reviews };
+        const toSave = selectedTemplate === 'template9'
+          ? { ...template9Data, template: selectedTemplate }
+          : { blocks, priceData, reviews };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
         setStatus('Збережено в localStorage');
       }
@@ -397,22 +610,36 @@
 
       async function saveToLandingDir() {
         setStatus(`Збереження ${selectedTemplate} у landing/...`);
-        const toSave = { blocks, priceData, reviews, template: selectedTemplate };
+        const toSave = selectedTemplate === 'template9'
+          ? { ...template9Data, template: selectedTemplate }
+          : { blocks, priceData, reviews, template: selectedTemplate };
         try {
           const res = await fetch(apiActionUrl('save_json'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(toSave, null, 2)
           });
-          const data = await res.json();
+
+          const text = await res.text();
+          let data;
+          try {
+            data = JSON.parse(text);
+          } catch (error) {
+            setStatus(`❌ Сервер повернув помилку HTTP ${res.status}: ${text.slice(0, 180)}`);
+            return;
+          }
+
           if (data.success) {
             saveToLocal();
             setStatus('✅ ' + data.message);
+            return true;
           } else {
             setStatus('❌ ' + data.message);
+            return false;
           }
         } catch (e) {
-          setStatus('❌ Помилка з’єднання з api.php');
+          setStatus(`❌ Помилка з’єднання з api.php: ${e.message || 'мережа недоступна'}`);
+          return false;
         }
       }
 
@@ -486,16 +713,41 @@
         setStatus('localStorage очищено');
       }
 
-      function saveToFile() {
-        const toSave = { blocks, priceData, reviews };
-        const json = JSON.stringify(toSave, null, 2);
-        const blob = new Blob([json], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'data.json';
-        a.click();
-        URL.revokeObjectURL(url);
+      async function saveToFile() {
+        const saved = await saveToLandingDir();
+        if (!saved) {
+          return;
+        }
+
+        try {
+          const res = await fetch(apiActionUrl('export_landing') + '&template=' + encodeURIComponent(selectedTemplate));
+          const contentType = (res.headers.get('content-type') || '').toLowerCase();
+
+          if (!res.ok || contentType.includes('application/json')) {
+            const text = await res.text();
+            let message = `HTTP ${res.status}`;
+            try {
+              const parsed = JSON.parse(text);
+              message = parsed.message || message;
+            } catch {}
+            setStatus('❌ Помилка експорту: ' + message);
+            return;
+          }
+
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          const defaultName = `${selectedTemplate}-landing.zip`;
+          const disposition = res.headers.get('content-disposition') || '';
+          const fileNameMatch = disposition.match(/filename="([^"]+)"/i);
+          a.download = fileNameMatch && fileNameMatch[1] ? fileNameMatch[1] : defaultName;
+          a.href = url;
+          a.click();
+          URL.revokeObjectURL(url);
+          setStatus('✅ Готовий лендінг завантажено');
+        } catch (e) {
+          setStatus(`❌ Помилка експорту: ${e.message || 'мережа недоступна'}`);
+        }
       }
 
       function loadFromFile(e) {
@@ -509,6 +761,11 @@
           try {
             const parsed = JSON.parse(evt.target.result);
             if (parsed) {
+              if (selectedTemplate === 'template9') {
+                setTemplate9Data(parsed);
+                setStatus(`Завантажено з файла (${file.name})`);
+                return;
+              }
               if (Array.isArray(parsed.blocks)) setBlocks(normalizeIds(parsed.blocks));
               if (Array.isArray(parsed.reviews)) {
                 setReviews(normalizeIds(parsed.reviews, true));
@@ -560,28 +817,36 @@
       function removeReview(id) {
         setReviews(prev => normalizeIds(prev.filter(r => r.id !== id), true));
       }
-      function handleReviewImage(id, e) {
+      async function handleReviewImage(id, e) {
         const file = e.target.files[0];
         if (!file) return;
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          updateReview(id, 'img', reader.result);
-        };
-        reader.readAsDataURL(file);
+        try {
+          const optimized = await readImageAsOptimizedDataUrl(file);
+          updateReview(id, 'img', optimized);
+          setStatus('✅ Фото відгуку додано');
+        } catch (error) {
+          setStatus(`❌ ${error.message}`);
+        } finally {
+          e.target.value = '';
+        }
       }
 
       function handlePriceDataChange(field, val) {
         setPriceData(prev => ({ ...prev, [field]: val }));
       }
 
-      function handleImageUpload(e) {
+      async function handleImageUpload(e) {
         const file = e.target.files[0];
         if (!file) return;
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          handlePriceDataChange('img', reader.result);
-        };
-        reader.readAsDataURL(file);
+        try {
+          const optimized = await readImageAsOptimizedDataUrl(file);
+          handlePriceDataChange('img', optimized);
+          setStatus('✅ Фото товару додано');
+        } catch (error) {
+          setStatus(`❌ ${error.message}`);
+        } finally {
+          e.target.value = '';
+        }
       }
 
       function removeImage() {
@@ -652,7 +917,7 @@
               🚪 Вийти
             </button>
             <h1 className="display-6">Конструктор json від wpdews</h1>
-            <p className="lead">Редагуйте контент у лівій частині, а праворуч відображається прев'ю. Дані зберігаються в localStorage і можуть бути експортовані/імпортовані у форматі JSON.</p>
+            <p className="lead"></p>
             <hr className="my-4" />
             <div className="d-flex gap-2 flex-wrap align-items-center">
               <span className="fw-bold">Перегляд шаблонів:</span>
@@ -665,13 +930,6 @@
           </div>
 
           <div className="mb-3 d-flex flex-wrap gap-2 align-items-center">
-            <button type="button" className="btn btn-primary" onClick={addBlock}>
-              ➕ Додати блок
-            </button>
-            <button type="button" className="btn btn-outline-primary" onClick={addReview}>
-              ➕ Додати відгук
-            </button>
-
             <button type="button" className="btn btn-outline-secondary" onClick={saveToLocal}>
               💾 В браузер
             </button>
@@ -679,7 +937,7 @@
               🧹 Очистити
             </button>
             <button type="button" className="btn btn-info" onClick={saveToFile}>
-              📤 Експорт
+              📤 Експорт ZIP лендінгу
             </button>
             <label className="btn btn-secondary mb-0" style={{ cursor: 'pointer' }}>
               📥 Імпорт
@@ -694,7 +952,7 @@
               💾 Зберегти в landing/
             </button>
             <button type="button" className="btn btn-outline-success" onClick={openSavedLandingPreview}>
-              👁️ Предпросмотр landing
+              👁️ Передперегляд
             </button>
             <button type="button" className="btn btn-outline-danger" onClick={clearLandingDir}>
               🗑️ Очистка landing
@@ -826,6 +1084,7 @@
           </div>
 
           {/* Панель priceData */}
+          {selectedTemplate !== 'template9' && (
           <div className="mb-4 bg-white p-3 border rounded shadow-sm">
             <div className="row g-3 align-items-end mb-3">
               <div className="col-md-1 col-sm-2">
@@ -919,13 +1178,137 @@
               )}
             </div>
           </div>
+          )}
 
+          {selectedTemplate === 'template9' && (
+            <div className="mb-4 bg-white p-3 border border-primary rounded shadow-sm">
+              <h4 className="mb-3 text-primary">Редактор template9</h4>
+
+              <div className="row g-3 mb-3">
+                <div className="col-md-6">
+                  <label className="form-label fw-bold">Назва товару</label>
+                  <input className="form-control" value={template9Data.hero_title || ''} onChange={e => updateTemplate9Field('hero_title', e.target.value)} />
+                </div>
+                <div className="col-md-6">
+                  <label className="form-label fw-bold">Підзаголовок</label>
+                  <textarea className="form-control" rows="2" value={template9Data.hero_subtitle || ''} onChange={e => updateTemplate9Field('hero_subtitle', e.target.value)} />
+                </div>
+                <div className="col-md-6">
+                  <label className="form-label fw-bold">Про товар</label>
+                  <textarea className="form-control" rows="4" value={template9Data.about_product || ''} onChange={e => updateTemplate9Field('about_product', e.target.value)} />
+                </div>
+                <div className="col-md-6">
+                  <label className="form-label fw-bold">Кому підійде</label>
+                  <textarea className="form-control" rows="4" value={template9Data.target_audience || ''} onChange={e => updateTemplate9Field('target_audience', e.target.value)} />
+                </div>
+              </div>
+
+              <div className="row g-3 mb-3">
+                <div className="col-md-2">
+                  <label className="form-label fw-bold">ID товару</label>
+                  <input className="form-control" value={(template9Data.priceData && template9Data.priceData.id) || ''} onChange={e => updateTemplate9Price('id', e.target.value)} />
+                </div>
+                <div className="col-md-3">
+                  <label className="form-label fw-bold">Назва оферу</label>
+                  <input className="form-control" value={(template9Data.priceData && template9Data.priceData.productname) || ''} onChange={e => updateTemplate9Price('productname', e.target.value)} />
+                </div>
+                <div className="col-md-2">
+                  <label className="form-label fw-bold">Стара ціна</label>
+                  <input className="form-control" value={(template9Data.priceData && template9Data.priceData.oldPrice) || ''} onChange={e => updateTemplate9Price('oldPrice', e.target.value)} />
+                </div>
+                <div className="col-md-2">
+                  <label className="form-label fw-bold">Акційна ціна</label>
+                  <input className="form-control" value={(template9Data.priceData && template9Data.priceData.newPrice) || ''} onChange={e => updateTemplate9Price('newPrice', e.target.value)} />
+                </div>
+                <div className="col-md-3">
+                  <label className="form-label fw-bold">Режим знижки</label>
+                  <select className="form-select" value={template9Data.discount_mode || 'percent'} onChange={e => updateTemplate9Field('discount_mode', e.target.value)}>
+                    <option value="percent">Відсоткова</option>
+                    <option value="fixed">Фіксована</option>
+                  </select>
+                </div>
+              </div>
+
+              {[
+                ['pain_points', 'Проблеми'],
+                ['benefits', 'Основні переваги'],
+                ['extended_benefits', 'Додаткові переваги']
+              ].map(([field, label]) => (
+                <div className="mb-3" key={field}>
+                  <div className="d-flex justify-content-between align-items-center mb-2">
+                    <label className="form-label fw-bold mb-0">{label}</label>
+                    <button type="button" className="btn btn-outline-primary btn-sm" onClick={() => addTemplate9ArrayItem(field)}>Додати</button>
+                  </div>
+                  {(Array.isArray(template9Data[field]) ? template9Data[field] : []).map((item, index) => (
+                    <div className="d-flex gap-2 mb-2" key={index}>
+                      <input className="form-control" value={item} onChange={e => updateTemplate9Array(field, index, e.target.value)} />
+                      <button type="button" className="btn btn-outline-danger" onClick={() => removeTemplate9ArrayItem(field, index)}>×</button>
+                    </div>
+                  ))}
+                </div>
+              ))}
+
+              <div className="row g-3 mb-3">
+                {[
+                  ['hero_gallery', 'Галерея hero'],
+                  ['about_gallery', 'Галерея про товар'],
+                  ['pains_gallery', 'Галерея проблем'],
+                  ['audience_gallery', 'Галерея аудиторії'],
+                  ['benefits_gallery', 'Галерея переваг'],
+                  ['why_choose_us_gallery', 'Галерея чому обирають']
+                ].map(([field, label]) => (
+                  <div className="col-md-6" key={field}>
+                    <label className="form-label fw-bold">{label}</label>
+                    {(Array.isArray(template9Data[field]) ? template9Data[field] : []).map((url, index) => (
+                      <div className="d-flex gap-2 align-items-center mb-2" key={index}>
+                        <img src={resolveTemplateAssetUrl(selectedTemplate, url)} alt="" style={{ width: '48px', height: '48px', objectFit: 'cover', borderRadius: '6px' }} />
+                        <input type="file" accept="image/*" className="form-control form-control-sm" onChange={e => handleTemplate9GalleryUpload(field, index, e)} />
+                        <button type="button" className="btn btn-outline-danger btn-sm" onClick={() => removeTemplate9ArrayItem(field, index)}>×</button>
+                      </div>
+                    ))}
+                    <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => addTemplate9ArrayItem(field, '')}>Додати фото</button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mb-3">
+                <div className="d-flex justify-content-between align-items-center mb-2">
+                  <h5 className="mb-0">Відгуки</h5>
+                  <button type="button" className="btn btn-outline-success btn-sm" onClick={() => setTemplate9Data(prev => ({ ...prev, reviews: [...(Array.isArray(prev.reviews) ? prev.reviews : []), { author: '', text: '' }] }))}>Додати відгук</button>
+                </div>
+                {(Array.isArray(template9Data.reviews) ? template9Data.reviews : []).map((review, index) => (
+                  <div className="border rounded p-2 mb-2" key={index}>
+                    <input className="form-control mb-2" placeholder="Автор" value={review.author || ''} onChange={e => updateTemplate9Review(index, 'author', e.target.value)} />
+                    <textarea className="form-control mb-2" rows="2" placeholder="Текст відгуку" value={review.text || ''} onChange={e => updateTemplate9Review(index, 'text', e.target.value)} />
+                    <button type="button" className="btn btn-outline-danger btn-sm" onClick={() => setTemplate9Data(prev => ({ ...prev, reviews: prev.reviews.filter((_, itemIndex) => itemIndex !== index) }))}>Видалити</button>
+                  </div>
+                ))}
+              </div>
+
+              <div>
+                <div className="d-flex justify-content-between align-items-center mb-2">
+                  <h5 className="mb-0">Питання та відповіді</h5>
+                  <button type="button" className="btn btn-outline-success btn-sm" onClick={() => setTemplate9Data(prev => ({ ...prev, faq: [...(Array.isArray(prev.faq) ? prev.faq : []), { question: '', answer: '' }] }))}>Додати питання</button>
+                </div>
+                {(Array.isArray(template9Data.faq) ? template9Data.faq : []).map((item, index) => (
+                  <div className="border rounded p-2 mb-2" key={index}>
+                    <input className="form-control mb-2" placeholder="Питання" value={item.question || ''} onChange={e => updateTemplate9Faq(index, 'question', e.target.value)} />
+                    <textarea className="form-control mb-2" rows="2" placeholder="Відповідь" value={item.answer || ''} onChange={e => updateTemplate9Faq(index, 'answer', e.target.value)} />
+                    <button type="button" className="btn btn-outline-danger btn-sm" onClick={() => setTemplate9Data(prev => ({ ...prev, faq: prev.faq.filter((_, itemIndex) => itemIndex !== index) }))}>Видалити</button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {selectedTemplate !== 'template9' && (
           <div className="row g-4">
             
             {/* Ліва колонка - Редактор */}
             <div className="col-lg-6 col-12">
               <div className="editor">
                 <h3 className="mb-4 pb-2 border-bottom">📝 Редактор контенту</h3>
+                <p className="text-muted small mb-3">Для зображень у текстових блоках використовуйте кнопку <strong>🖼️ Зображення</strong> в панелі редактора.</p>
                 
                 {blocks.map(b => (
                   <div key={b.id} className="mb-4 p-3 border rounded bg-light">
@@ -955,6 +1338,7 @@
                       <RichTextEditor
                         value={b.content}
                         onChange={content => updateBlock(b.id, content)}
+                        onStatusChange={setStatus}
                       />
                     )}
                     
@@ -1079,32 +1463,63 @@
               </div>
             </div>
           </div>
+          )}
 
-          <button
-            type="button"
-            className="btn btn-primary"
-            style={{
-              position: 'fixed',
-              bottom: '20px',
-              left: '20px',
-              borderRadius: '50%',
-              width: '56px',
-              height: '56px',
-              fontSize: '24px',
-              boxShadow: '0 4px 8px rgba(0,0,0,0.2)',
-              zIndex: 1000,
-              display: 'flex',
-              justifyContent: 'center',
-              alignItems: 'center',
-              padding: 0,
-              lineHeight: 1,
-            }}
-            onClick={addBlock}
-            title="Додати блок контенту"
-            aria-label="Додати блок"
-          >
-            +
-          </button>
+          {selectedTemplate !== 'template9' && (
+            <>
+              <button
+                type="button"
+                className="btn btn-success"
+                style={{
+                  position: 'fixed',
+                  bottom: '88px',
+                  left: '20px',
+                  borderRadius: '50%',
+                  width: '56px',
+                  height: '56px',
+                  fontSize: '24px',
+                  boxShadow: '0 4px 8px rgba(0,0,0,0.2)',
+                  zIndex: 1000,
+                  display: 'flex',
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  padding: 0,
+                  lineHeight: 1,
+                }}
+                onClick={addReview}
+                title="Додати відгук"
+                aria-label="Додати відгук"
+              >
+                💬
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{
+                  position: 'fixed',
+                  bottom: '20px',
+                  left: '20px',
+                  borderRadius: '50%',
+                  width: '56px',
+                  height: '56px',
+                  fontSize: '24px',
+                  boxShadow: '0 4px 8px rgba(0,0,0,0.2)',
+                  zIndex: 1000,
+                  display: 'flex',
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  padding: 0,
+                  lineHeight: 1,
+                }}
+                onClick={addBlock}
+                title="Додати блок контенту"
+                aria-label="Додати блок"
+              >
+                +
+              </button>
+            </>
+          )}
         </>
       );
     }

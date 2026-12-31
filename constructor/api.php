@@ -59,6 +59,47 @@ $builder = new JsonBuilder(
     $constructorDir . '/landing',
     $orderPackageDir
 );
+
+$action = isset($_GET['action']) ? (string) $_GET['action'] : '';
+if ($action === 'export_landing') {
+    $export = $builder->createLandingArchive($_GET, $_SESSION);
+
+    if (!($export['success'] ?? false)) {
+        http_response_code(400);
+        header('Content-Type: application/json; charset=UTF-8');
+        echo json_encode($export, JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    $filePath = (string) ($export['file'] ?? '');
+    $fileName = basename((string) ($export['filename'] ?? 'landing.zip'));
+    $mime = (string) ($export['mime'] ?? 'application/octet-stream');
+
+    if (!is_file($filePath)) {
+        http_response_code(500);
+        header('Content-Type: application/json; charset=UTF-8');
+        echo json_encode([
+            'success' => false,
+            'message' => 'Не вдалося знайти підготовлений архів',
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    $size = filesize($filePath);
+    if ($size === false) {
+        $size = 0;
+    }
+
+    header('Content-Type: ' . $mime);
+    header('Content-Disposition: attachment; filename="' . str_replace('"', '', $fileName) . '"');
+    header('Content-Length: ' . $size);
+    header('Cache-Control: no-store, no-cache, must-revalidate');
+
+    readfile($filePath);
+    unlink($filePath);
+    exit;
+}
+
 $result = $builder->handleApi($_SERVER, $_GET, (string) file_get_contents('php://input'), $_SESSION);
 
 header('Content-Type: application/json; charset=UTF-8');
